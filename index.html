@@ -67,9 +67,9 @@ a{color:inherit}
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 // 連線層：每個玩家把自己的狀態發佈到公開的 MQTT 伺服器（WebSocket，走一般網頁連線），
-// 同房間的人訂閱同一個主題就能看到彼此。同時連兩台伺服器，其中一台連不上也能玩。
+// 同房間的人訂閱同一個主題就能看到彼此。同時連三台伺服器，其中幾台連不上也能玩。
 window.makeRoomNS=function(){
-  const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+  const BROKERS=[['wss://public.cloud.shiftr.io',{username:'public',password:'public'}],['wss://broker.emqx.io:8084/mqtt',{}],['wss://broker.hivemq.com:8884/mqtt',{}]];
   return{join:async name=>makeRoom(name)};
   function makeRoom(name){
     const base='whoami-zh-v1/'+name+'/p/';
@@ -80,8 +80,8 @@ window.makeRoomNS=function(){
     const isConn=()=>up.size>0;
     const conns=()=>{for(const f of csubs)f(isConn())};
     const payload=()=>JSON.stringify({s:seq,p:mine});
-    const clients=BROKERS.map((url,i)=>{
-      const c=mqtt.connect(url,{clientId:'wz'+i+'_'+myId,clean:true,reconnectPeriod:3000,connectTimeout:10000,keepalive:30,
+    const clients=BROKERS.map(([url,extra],i)=>{
+      const c=mqtt.connect(url,{...extra,clientId:'wz'+i+'_'+myId,clean:true,reconnectPeriod:3000,connectTimeout:10000,keepalive:30,
         will:{topic:base+myId,payload:'',retain:true,qos:1}});
       c.on('connect',()=>{up.add(i);conns();c.subscribe(base+'+',{qos:1});c.publish(base+myId,payload(),{retain:true,qos:1})});
       c.on('close',()=>{if(up.delete(i))conns()});
