@@ -161,7 +161,7 @@ let NS=null,R=null,conn=false,status='',joining=false,confirmEnd=false;
 const save=()=>{try{sessionStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
 function pub(){
   if(!R)return;
-  R.presence({pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log.slice(-20),done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r,chat:me.chat.slice(-30)}).catch(()=>{});
+  R.presence({pid:me.pid,name:me.name,g:me.host?me.G:(me.myG||null),give:me.give,log:me.log.slice(-20),done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r,chat:me.chat.slice(-30)}).catch(()=>{});
 }
 function players(){
   const m={};
@@ -169,7 +169,7 @@ function players(){
     const pr=p.presence;if(!pr||typeof pr.pid!=='string'||p.kind!=='viewer')continue;
     if(!m[pr.pid]||m[pr.pid]._at<p.updatedAt)m[pr.pid]={...pr,_at:p.updatedAt};
   }
-  m[me.pid]={pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log,done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r,chat:me.chat};
+  m[me.pid]={pid:me.pid,name:me.name,g:me.host?me.G:(me.myG||null),give:me.give,log:me.log,done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r,chat:me.chat};
   return m;
 }
 function pickGame(P){
@@ -194,9 +194,10 @@ function tick(){
   }
   g=pickGame(P);
   if(me.host&&me.G&&g&&g!==me.G&&g.hostPid!==me.pid&&(g.v|0)>(me.G.v|0)){me.host=false;me.G=null;ch=true}
+  if(me.host&&me.G&&g&&g!==me.G&&g.hostPid===me.pid&&(g.v|0)>(me.G.v|0)){me.G=JSON.parse(JSON.stringify(g));ch=true}
   if(g){me.lastG=g;}
   let pubNeeded=false;
-  if(g&&g.r!==me.r){me.r=g.r;me.give=null;me.log=[];me.done=false;me.cur=null;me.ans=null;me.passed=-1;me.last=null;me.sc={};pubNeeded=true}
+  if(g&&g.r!==me.r){me.r=g.r;me.give=null;me.log=[];me.done=false;me.cur=null;me.ans=null;me.passed=-1;me.last=null;me.sc={};me.myG=null;pubNeeded=true}
   if(g&&me.cur&&(g.phase!=='play'||g.order[g.turn]!==me.pid||me.cur.k!==g.k)){me.cur=null;pubNeeded=true}
   // asker: take first answer to my question
   if(g&&g.phase==='play'&&g.order[g.turn]===me.pid&&me.cur){
@@ -217,6 +218,16 @@ function resolve(a,by){
   me.cur=null;me.last={a,k,q:me.log[me.log.length-1].q};
   if(a==='猜對'){me.done=true;me.passed=k}
   else if(!(a==='是'&&g.keepOnYes))me.passed=k;
+  if(me.passed===k)selfAdvance();
+}
+// 輪到的人自己把回合交給下一位，不必等房主的裝置（房主手機鎖屏也不會卡住）
+function selfAdvance(){
+  if(!g||g.phase!=='play'||g.order[g.turn]!==me.pid)return;
+  const G=JSON.parse(JSON.stringify(g));
+  if(me.done&&!G.fin.includes(me.pid))G.fin.push(me.pid);
+  advance(G);G.v=(G.v|0)+1;
+  if(me.host)me.G=G;else me.myG=G;
+  g=G;
 }
 function hostLogic(){
   if(!me.host||!me.G)return false;
@@ -414,7 +425,7 @@ document.addEventListener('click',e=>{
   else if(id==='give'){const s=draft.secret.trim().slice(0,20);const t=targetOf(g,me.pid);if(!s||!t){$('in-secret')?.focus();return}me.give={to:t,secret:s};draft.secret='';save();pub();cache.ctl='';tick()}
   else if(id==='play')hostSet(G=>{G.phase='play';G.turn=0;G.k=1;G.fin=[]});
   else if(id==='ask'||id==='guess'){if(!g)return;me.cur={id:rid(6),k:g.k,q:draft.q.trim().slice(0,30),mode:id==='guess'?'guess':'ask'};draft.q='';save();pub();tick()}
-  else if(id==='pass'){if(g){me.passed=g.k;save();pub();tick()}}
+  else if(id==='pass'){if(g){me.passed=g.k;selfAdvance();save();pub();tick()}}
   else if(b.classList.contains('ans')){const cp=P[g.order[g.turn]];if(cp&&cp.cur){me.ans={id:cp.cur.id,a:b.dataset.a};save();pub();tick()}}
   else if(id==='skip')hostSet(G=>advance(G));
   else if(id==='end'){confirmEnd=true;render()}
