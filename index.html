@@ -138,13 +138,13 @@ const COL={'是':'var(--yes)','否':'var(--no)','不可考':'var(--unk)','猜對
 const LS='whoami-online-v1';
 
 let me=null;
-try{me=JSON.parse(localStorage.getItem(LS))}catch(e){}
+try{me=JSON.parse(sessionStorage.getItem(LS))}catch(e){}
 if(!me||!me.pid)me={pid:rid(10),name:'',code:'',host:false,G:null,lastG:null,give:null,log:[],done:false,cur:null,ans:null,passed:-1,last:null,r:0,sc:{},nc:{}};
 me.sc=me.sc||{};me.nc=me.nc||{};
 const draft={name:me.name||'',code:'',secret:'',q:'',theme:me.G?.theme||''};
 let NS=null,R=null,conn=false,status='',joining=false,confirmEnd=false;
 
-const save=()=>{try{localStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
+const save=()=>{try{sessionStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
 function pub(){
   if(!R)return;
   R.presence({pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log.slice(-20),done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r}).catch(()=>{});
