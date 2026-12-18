@@ -47,6 +47,26 @@ main{max-width:760px;margin:0 auto;padding:16px 16px 56px;display:grid;gap:18px}
 .list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
 .list li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px dashed var(--sub);padding:6px 0}
 .list li.cur{font-weight:900}
+#chatbtn{position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:20;border-radius:999px;min-height:56px;padding:0 20px;font-size:18px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+#chatbtn .badge{display:inline-block;min-width:22px;height:22px;line-height:22px;border-radius:11px;background:var(--acc);color:#fff;font-size:13px;margin-left:6px;padding:0 6px}
+#chatbtn .badge:empty{display:none}
+#chatbox{position:fixed;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:21;width:min(380px,calc(100vw - 24px));height:min(62vh,520px);background:var(--card);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
+#chatbox[hidden],#chatbtn[hidden]{display:none}
+.chat-h{display:flex;justify-content:space-between;align-items:center;padding:10px 12px 10px 16px;background:var(--ink);color:var(--bg);font-weight:900}
+.chat-h button{min-height:40px;padding:0 14px;background:var(--bg);color:var(--ink)}
+#chatlist{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:85%;align-self:flex-start}
+.msg.me{align-self:flex-end;text-align:right}
+.msg .who{font-size:13px;font-weight:700}
+.msg .txt{display:inline-block;background:var(--bg);color:var(--ink);border-radius:12px;padding:6px 12px;overflow-wrap:anywhere;text-align:left}
+.msg.me .txt{background:var(--ink);color:var(--bg)}
+.msg.sys{align-self:center;font-size:13px;color:var(--sub)}
+.chat-in{display:flex;gap:8px;padding:10px;border-top:1px solid rgba(0,0,0,.1)}
+.chat-in input{flex:1;font-size:16px!important;padding:10px 12px!important}
+.chat-in button{min-height:44px;padding:0 16px}
+.quick{display:flex;gap:6px;padding:8px 10px 0;overflow-x:auto}
+.quick button{flex:none;min-height:36px;padding:0 12px;font-size:15px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+main{padding-bottom:96px!important}
 .list .mini{flex:none;min-height:40px;width:44px;padding:0}
 .pill{flex:none;font-weight:900;border-radius:8px;padding:0 10px;color:#fff}
 .chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700;margin:10px 0}
@@ -63,6 +83,13 @@ a{color:inherit}
   <div id="host"></div>
   <div id="b"></div>
 </main>
+<button id="chatbtn" hidden>聊天<span class="badge" id="chatbadge"></span></button>
+<section id="chatbox" hidden aria-label="聊天室">
+  <div class="chat-h"><span>聊天室</span><button id="chatclose">收起</button></div>
+  <div id="chatlist"></div>
+  <div class="quick"><button class="qk">哈哈哈</button><button class="qk">好難喔</button><button class="qk">快猜到了！</button><button class="qk">給點提示</button><button class="qk">👍</button><button class="qk">😂</button></div>
+  <div class="chat-in"><input type="text" id="chatin" maxlength="100" autocomplete="off" placeholder="說點什麼…（別洩漏答案）"><button id="chatsend">送出</button></div>
+</section>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
@@ -126,14 +153,15 @@ const LS='whoami-online-v1';
 let me=null;
 try{me=JSON.parse(sessionStorage.getItem(LS))}catch(e){}
 if(!me||!me.pid)me={pid:rid(10),name:'',code:'',host:false,G:null,lastG:null,give:null,log:[],done:false,cur:null,ans:null,passed:-1,last:null,r:0,sc:{},nc:{}};
-me.sc=me.sc||{};me.nc=me.nc||{};
+me.sc=me.sc||{};me.nc=me.nc||{};me.chat=Array.isArray(me.chat)?me.chat:[];
+const chatAll=new Map();let chatOpen=false,chatSeen=Date.now(),chatCache='';
 const draft={name:me.name||'',code:'',secret:'',q:'',theme:me.G?.theme||''};
 let NS=null,R=null,conn=false,status='',joining=false,confirmEnd=false;
 
 const save=()=>{try{sessionStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
 function pub(){
   if(!R)return;
-  R.presence({pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log.slice(-20),done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r}).catch(()=>{});
+  R.presence({pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log.slice(-20),done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r,chat:me.chat.slice(-30)}).catch(()=>{});
 }
 function players(){
   const m={};
@@ -141,7 +169,7 @@ function players(){
     const pr=p.presence;if(!pr||typeof pr.pid!=='string'||p.kind!=='viewer')continue;
     if(!m[pr.pid]||m[pr.pid]._at<p.updatedAt)m[pr.pid]={...pr,_at:p.updatedAt};
   }
-  m[me.pid]={pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log,done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r};
+  m[me.pid]={pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log,done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r,chat:me.chat};
   return m;
 }
 function pickGame(P){
@@ -223,7 +251,26 @@ function sec(id,html){
   for(const i of el.querySelectorAll('input[data-d]'))i.value=draft[i.dataset.d]??'';
   if(fid&&$(fid))$(fid).focus();
 }
+function renderChat(){
+  const inRoom=!!(me.code&&R);
+  $('chatbtn').hidden=!inRoom||chatOpen;$('chatbox').hidden=!inRoom||!chatOpen;
+  if(!inRoom)return;
+  for(const id in P){const c=P[id].chat;if(!Array.isArray(c))continue;
+    for(const x of c){if(!x||typeof x.m!=='string')continue;const k=id+'|'+x.t+'|'+x.m;if(!chatAll.has(k))chatAll.set(k,{pid:id,t:+x.t||0,m:x.m.slice(0,100)})}}
+  const msgs=[...chatAll.values()].sort((a,b)=>a.t-b.t).slice(-150);
+  const unread=msgs.filter(x=>x.pid!==me.pid&&x.t>chatSeen).length;
+  $('chatbadge').textContent=chatOpen||!unread?'':String(unread>99?'99+':unread);
+  const html=msgs.length?msgs.map(x=>{const mine=x.pid===me.pid;return`<div class="msg${mine?' me':''}">${mine?'':`<div class="who" style="color:hsl(${[...x.pid].reduce((a,c)=>a+c.charCodeAt(0),0)*47%360} 60% 45%)">${esc(nameOf(P,x.pid))}</div>`}<span class="txt">${esc(x.m)}</span></div>`}).join(''):'<div class="msg sys">還沒有人說話，打聲招呼吧！</div>';
+  if(chatOpen){chatSeen=Math.max(chatSeen,Date.now(),...msgs.map(x=>x.t))}
+  if(html!==chatCache){const el=$('chatlist'),near=el.scrollHeight-el.scrollTop-el.clientHeight<80;el.innerHTML=html;chatCache=html;if(near||chatOpen)el.scrollTop=el.scrollHeight}
+}
+function sendChat(text){
+  const m=String(text||'').trim().slice(0,100);if(!m||!R)return;
+  me.chat.push({t:Date.now(),m});me.chat=me.chat.slice(-30);save();pub();
+  P=players();renderChat();const el=$('chatlist');el.scrollTop=el.scrollHeight;
+}
 function render(){
+  renderChat();
   const v=view();
   for(const k of['hdr','a','ctl','host','b'])sec(k,v[k]||'');
 }
@@ -343,6 +390,7 @@ document.addEventListener('input',e=>{
   if(t.id==='in-theme'&&me.host&&me.G){me.G.theme=t.value.slice(0,30);me.G.v++;save();pub()}
 });
 document.addEventListener('keydown',e=>{
+  if(e.target.id==='chatin'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();sendChat(e.target.value);e.target.value='';return}
   if(e.key!=='Enter'||e.isComposing)return;
   const map={'in-q':'ask','in-secret':'give','in-code':'join','in-name':'create'};
   const b=map[e.target.id]&&$(map[e.target.id]);if(b&&!b.disabled){e.preventDefault();b.click()}
@@ -352,9 +400,13 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.disabled)return;
   const id=b.id;
   const needName=()=>{const n=draft.name.trim().slice(0,12);if(!n){status='請先輸入暱稱。';render();$('in-name')?.focus();return null}return n};
-  if(id==='create'){const n=needName();if(!n)return;me.name=n;me.code=rid(4);me.host=true;me.r=1;me.G={phase:'lobby',order:[me.pid],turn:0,k:0,fin:[],theme:draft.theme.trim(),keepOnYes:true,hostPid:me.pid,v:1,r:1};me.give=null;me.log=[];me.sc={};save();connect()}
-  else if(id==='join'){const n=needName();if(!n)return;const c=draft.code.trim().toLowerCase().replace(/[^a-z0-9]/g,'');if(c.length<3){status='請輸入房間代碼。';render();return}me.name=n;me.code=c;me.host=false;me.G=null;me.r=0;save();connect()}
+  if(id==='create'){const n=needName();if(!n)return;me.name=n;me.code=rid(4);me.host=true;me.chat=[];chatAll.clear();chatCache='';me.r=1;me.G={phase:'lobby',order:[me.pid],turn:0,k:0,fin:[],theme:draft.theme.trim(),keepOnYes:true,hostPid:me.pid,v:1,r:1};me.give=null;me.log=[];me.sc={};save();connect()}
+  else if(id==='join'){const n=needName();if(!n)return;const c=draft.code.trim().toLowerCase().replace(/[^a-z0-9]/g,'');if(c.length<3){status='請輸入房間代碼。';render();return}me.name=n;me.code=c;me.host=false;me.chat=[];chatAll.clear();chatCache='';me.G=null;me.r=0;save();connect()}
   else if(id==='copy'){try{navigator.clipboard.writeText(me.code.toUpperCase()).then(()=>{b.textContent='已複製';setTimeout(()=>render(),1200);cache.hdr=''},()=>{})}catch(err){}}
+  else if(id==='chatbtn'){chatOpen=true;render();setTimeout(()=>{const el=$('chatlist');el.scrollTop=el.scrollHeight;$('chatin').focus()},0)}
+  else if(id==='chatclose'){chatOpen=false;chatSeen=Date.now();render()}
+  else if(id==='chatsend'){const i=$('chatin');sendChat(i.value);i.value='';i.focus()}
+  else if(b.classList.contains('qk'))sendChat(b.textContent);
   else if(id==='leave'){if(R)R.leave().catch(()=>{});R=null;me.code='';me.host=false;me.G=null;me.lastG=null;save();g=null;render()}
   else if(id==='takeover'){const base=me.lastG?JSON.parse(JSON.stringify(me.lastG)):{phase:'lobby',order:[],turn:0,k:0,fin:[],theme:'',keepOnYes:true,r:me.r||1};me.host=true;me.G={...base,hostPid:me.pid,v:(base.v|0)+1};save();pub();tick()}
   else if(b.classList.contains('mv')){const i=+b.dataset.i,d=+b.dataset.d;hostSet(G=>{const j=i+d;if(j<0||j>=G.order.length)return;[G.order[i],G.order[j]]=[G.order[j],G.order[i]]})}
