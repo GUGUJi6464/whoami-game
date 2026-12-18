@@ -64,69 +64,55 @@ a{color:inherit}
   <div id="b"></div>
 </main>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
-// 簡易連線層：用 PeerJS（WebRTC）讓同房間的裝置互傳狀態。
-// 第一個進房的人當「中繼站」，其他人連到他；中繼站離開時，其他人自動有一位接手。
+// 連線層：每個玩家把自己的狀態發佈到公開的 MQTT 伺服器（WebSocket，走一般網頁連線），
+// 同房間的人訂閱同一個主題就能看到彼此。同時連兩台伺服器，其中一台連不上也能玩。
 window.makeRoomNS=function(){
+  const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
   return{join:async name=>makeRoom(name)};
   function makeRoom(name){
-    const RID='whoami-zh-'+name;
-    let peer=null,conn=null,myId=null,connected=false,left=false,mine={},list=[];
-    const subs=[],csubs=[],rc={},all=new Map();
+    const base='whoami-zh-v1/'+name+'/p/';
+    const myId=Math.random().toString(36).slice(2,12);
+    let mine={},seq=0,left=false;
+    const map=new Map(),subs=[],csubs=[],up=new Set();
     const fire=()=>{for(const f of subs)setTimeout(()=>f({}),0)};
-    const setConn=c=>{if(connected!==c){connected=c;for(const f of csubs)f(c)}};
-    function bcast(){list=[...all].map(([id,v])=>({peer:id,presence:v.presence,updatedAt:v.updatedAt}));for(const k in rc)if(rc[k].open)try{rc[k].send({t:'all',l:list})}catch(e){}fire()}
-    function kill(){try{peer&&peer.destroy()}catch(e){}peer=null;conn=null;for(const k in rc)delete rc[k]}
-    function lost(){if(left)return;setConn(false);kill();setTimeout(start,400+Math.random()*1600)}
-    function asRelay(){return new Promise(res=>{
-      const p=new Peer(RID);let ok=false;
-      p.on('open',id=>{ok=true;peer=p;myId=id;all.clear();all.set(id,{presence:mine,updatedAt:Date.now()});setConn(true);bcast();res(true)});
-      p.on('connection',c=>{
-        c.on('open',()=>{rc[c.peer]=c;bcast()});
-        c.on('data',d=>{if(d&&d.t==='p'&&d.presence&&typeof d.presence==='object'){all.set(c.peer,{presence:d.presence,updatedAt:Date.now()});bcast()}});
-        const gone=()=>{delete rc[c.peer];if(all.delete(c.peer))bcast()};c.on('close',gone);c.on('error',gone);
+    const isConn=()=>up.size>0;
+    const conns=()=>{for(const f of csubs)f(isConn())};
+    const payload=()=>JSON.stringify({s:seq,p:mine});
+    const clients=BROKERS.map((url,i)=>{
+      const c=mqtt.connect(url,{clientId:'wz'+i+'_'+myId,clean:true,reconnectPeriod:3000,connectTimeout:10000,keepalive:30,
+        will:{topic:base+myId,payload:'',retain:true,qos:1}});
+      c.on('connect',()=>{up.add(i);conns();c.subscribe(base+'+',{qos:1});c.publish(base+myId,payload(),{retain:true,qos:1})});
+      c.on('close',()=>{if(up.delete(i))conns()});
+      c.on('offline',()=>{if(up.delete(i))conns()});
+      c.on('error',()=>{});
+      c.on('message',(topic,buf)=>{
+        const id=topic.slice(base.length);if(!id||id===myId)return;
+        if(!buf||!buf.length){if(map.delete(id))fire();return}
+        let d;try{d=JSON.parse(new TextDecoder().decode(buf))}catch(e){return}
+        if(!d||typeof d.p!=='object'||!d.p)return;
+        const old=map.get(id);if(old&&old.s>=(d.s|0))return;
+        map.set(id,{s:d.s|0,presence:d.p,updatedAt:Date.now()});fire();
       });
-      p.on('disconnected',()=>{if(!left&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch(e){}},1000)});
-      p.on('error',e=>{if(!ok){try{p.destroy()}catch(x){}res(e&&e.type==='unavailable-id'?'taken':'err')}});
-    })}
-    function asClient(){return new Promise(res=>{
-      const p=new Peer();let done=false;peer=p;
-      const fin=v=>{if(!done){done=true;clearTimeout(to);res(v)}};
-      const to=setTimeout(()=>fin(false),9000);
-      p.on('open',id=>{myId=id;
-        const c=p.connect(RID,{reliable:true});conn=c;
-        c.on('open',()=>{setConn(true);try{c.send({t:'p',presence:mine})}catch(e){}fin(true)});
-        c.on('data',d=>{if(d&&d.t==='all'&&Array.isArray(d.l)){list=d.l;fire()}});
-        const bad=()=>{if(done)lost();else fin(false)};c.on('close',bad);c.on('error',bad);
-      });
-      p.on('error',()=>{if(!done)fin(false)});
-      p.on('disconnected',()=>{if(!left&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch(e){}},1000)});
-    })}
-    async function start(){
-      if(left)return;
-      const r=await asRelay();if(left)return;
-      if(r===true)return;
-      if(r==='err'){setTimeout(start,2500);return}
-      const c=await asClient();if(left)return;
-      if(!c){kill();setTimeout(start,600+Math.random()*1500)}
-    }
-    start();
+      return c;
+    });
     return{
       presence:async patch=>{
         mine={...mine,...JSON.parse(JSON.stringify(patch))};for(const k in mine)if(mine[k]===null)delete mine[k];
-        if(myId&&all.has(myId)&&peer&&peer.id===RID){all.set(myId,{presence:mine,updatedAt:Date.now()});bcast()}
-        else if(conn&&conn.open)try{conn.send({t:'p',presence:mine})}catch(e){}
+        seq++;const pl=payload();
+        for(const c of clients)if(c.connected)c.publish(base+myId,pl,{retain:true,qos:1});
         fire();
       },
-      peers:()=>{const out=list.filter(x=>x.peer!==myId).map(x=>({...x,kind:'viewer',isMe:false}));out.push({peer:myId||'me',presence:mine,updatedAt:Date.now(),kind:'viewer',isMe:true});return out},
+      peers:()=>{const out=[];for(const [id,v] of map)out.push({peer:id,presence:v.presence,updatedAt:v.updatedAt,kind:'viewer',isMe:false});out.push({peer:myId,presence:mine,updatedAt:Date.now(),kind:'viewer',isMe:true});return out},
       onPeers:f=>{subs.push(f);setTimeout(()=>f({}),0);return()=>{}},
-      onConnection:f=>{csubs.push(f);setTimeout(()=>f(connected),0);return()=>{}},
-      connected:()=>connected,
-      leave:async()=>{left=true;setConn(false);kill()}
+      onConnection:f=>{csubs.push(f);setTimeout(()=>f(isConn()),0);return()=>{}},
+      connected:isConn,
+      leave:async()=>{left=true;for(const c of clients){try{if(c.connected)c.publish(base+myId,'',{retain:true,qos:1},()=>c.end());else c.end(true)}catch(e){}}up.clear();conns()}
     };
   }
 };
+window.addEventListener('pagehide',()=>{});
 </script>
 <script>
 {
@@ -388,7 +374,7 @@ document.addEventListener('click',e=>{
 
 render();
 (async()=>{
-  NS=window.Peer&&window.makeRoomNS?window.makeRoomNS():null
+  NS=window.mqtt&&window.makeRoomNS?window.makeRoomNS():null
   if(!NS){status='連線元件載入失敗，請檢查網路後重新整理，或改用單機版。';render();return}
   render();
   if(me.code)connect();
