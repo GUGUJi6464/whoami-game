@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我是誰？猜人名</title>
+<meta name="claude:search" content="中文版「我是誰？」猜人名派對遊戲，一支手機輪流傳。玩家依序幫下一位出題（A給B、B給C…最後一位給A），輪到的人把手機舉到額頭，其他人看著名字回答「是／否／不可考」。便利貼黃色的畫面，大按鈕，適合聚會與團康，類似 Heads Up 或 Who Am I。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd84a,#2b1a3d);--ink:light-dark(#22172e,#fff4cc);--card:light-dark(#fffbe8,#3d2856);--acc:light-dark(#e8453c,#ff7a6b);--sub:light-dark(#6b5a3a,#cbb9e6);--yes:#2f9e5b;--no:#e8453c;--unk:#7b6bd6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2{font-weight:900;line-height:1.1;margin:0 0 .4em}
+button,input{font:inherit}
+button{min-height:48px;border:0;border-radius:14px;padding:10px 18px;font-weight:700;cursor:pointer;background:var(--ink);color:var(--bg)}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=text]{width:100%;font-size:18px;padding:12px 14px;border-radius:12px;border:2px solid var(--ink);background:var(--card);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.logo{font-weight:900;font-size:22px}
+.note{background:var(--card);border-radius:6px;padding:22px 20px;box-shadow:0 10px 0 -4px rgba(0,0,0,.15),0 2px 14px rgba(0,0,0,.12);transform:rotate(-.6deg)}
+.note+.note{margin-top:18px;transform:rotate(.5deg)}
+.big{font-size:clamp(34px,9vw,52px)}
+.sub{color:var(--sub);font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.plist{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
+.plist li{display:flex;gap:8px;align-items:center}
+.plist .tag{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#fff;font-weight:900}
+.plist button{flex:none;min-height:44px;width:44px;padding:0}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700;margin:10px 0}
+.chain span{background:var(--ink);color:var(--bg);border-radius:999px;padding:2px 12px}
+.warn{background:var(--acc);color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;margin:12px 0}
+.forehead{position:fixed;inset:0;background:var(--card);display:flex;flex-direction:column;z-index:5}
+.fh-name{flex:1;display:grid;place-items:center;text-align:center;padding:16px;font-weight:900;font-size:clamp(48px,14vw,120px);line-height:1.05;overflow-wrap:anywhere}
+.fh-q{text-align:center;padding:0 16px 8px;color:var(--sub)}
+.fh-btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px 12px max(16px,env(safe-area-inset-bottom))}
+.fh-btns button{min-height:76px;font-size:24px;color:#fff}
+.b-yes{background:var(--yes)!important}.b-no{background:var(--no)!important}.b-unk{background:var(--unk)!important}
+.fh-btns.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.log{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}
+.log li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--sub);padding:4px 0}
+.ans{flex:none;font-weight:900;border-radius:8px;padding:0 10px;color:#fff}
+.score{display:grid;gap:6px;margin-top:10px}
+.score div{display:flex;justify-content:space-between;gap:8px}
+.result{font-size:clamp(56px,18vw,110px);font-weight:900;text-align:center;line-height:1;margin:10px 0}
+label.ck{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:16px}
+label.ck input{width:22px;height:22px}
+.rank{counter-reset:r;list-style:none;padding:0;display:grid;gap:10px}
+.rank li{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:10px;padding:10px 14px}
+.rank b{font-size:22px}
+</style>
+<main id="app"><div class="note"><h1 class="big">我是誰？</h1><p>載入中…</p></div></main>
+
+<script>
+{
+const COLORS={'是':'var(--yes)','否':'var(--no)','不可考':'var(--unk)','猜對':'var(--yes)','猜錯':'var(--no)'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const app=document.getElementById('app');
+let S;
+const fresh=()=>({phase:'setup',names:['A','B','C','D'],theme:'',keepOnYes:true,players:[],ai:0,astep:'pass',turn:0,view:'hidden',mode:'ask',q:'',last:null,order:[]});
+const save=()=>{try{localStorage.setItem('whoami-zh',JSON.stringify(S))}catch(e){}};
+const next=i=>(i+1)%S.players.length;
+function set(p){Object.assign(S,p);save();render()}
+
+function render(){
+  const f={setup,assign,play,end}[S.phase];
+  app.innerHTML=f();
+  const fx=app.querySelector('[autofocus]');if(fx)fx.focus();
+}
+const top=(right='')=>`<div class="top"><span class="logo">我是誰？</span>${right}</div>`;
+
+function setup(){
+  const n=S.names;
+  return top()+`<div class="note">
+  <h1 class="big">猜猜頭上的名字</h1>
+  <p class="sub">一支手機輪流傳。每個人幫「下一位」出一個人名，只有自己不知道答案。輪到你時把手機舉到額頭，其他人看著名字回答「是／否／不可考」。</p>
+  <h2 style="font-size:20px;margin-top:16px">玩家（依座位順序）</h2>
+  <ul class="plist">${n.map((v,i)=>`<li><span class="tag">${i+1}</span><input type="text" id="pn${i}" data-i="${i}" class="pn" value="${esc(v)}" maxlength="12" aria-label="玩家${i+1}名字"><button class="ghost del" data-i="${i}" aria-label="移除" ${n.length<=2?'disabled':''}>✕</button></li>`).join('')}</ul>
+  <button class="ghost" id="add" ${n.length>=12?'disabled':''}>＋ 新增玩家</button>
+  <div class="chain">${n.map(v=>`<span>${esc(v||'?')}</span>`).join(' → ')} → <span>${esc(n[0]||'?')}</span></div>
+  <p class="sub">箭頭代表「誰出題給誰」。</p>
+  <label class="sub" for="theme">主題（可不填，例如：動漫角色、電競選手、歷史人物）</label>
+  <input type="text" id="theme" value="${esc(S.theme)}" maxlength="30">
+  <label class="ck"><input type="checkbox" id="keep" ${S.keepOnYes?'checked':''}> 答「是」可以繼續問（答否或不可考就換人）</label>
+  <button id="go" style="width:100%;margin-top:10px;font-size:20px">開始出題</button>
+  </div>`;
+}
+
+function assign(){
+  const g=S.players[S.ai],r=S.players[next(S.ai)];
+  if(S.astep==='pass') return top()+`<div class="note">
+    <p class="sub">出題 ${S.ai+1} / ${S.players.length}</p>
+    <h1 class="big">請把手機交給<br>${esc(g.name)}</h1>
+    <div class="warn">${esc(r.name)} 請不要看螢幕！</div>
+    <button id="ready" style="width:100%;font-size:20px">我是 ${esc(g.name)}，開始出題</button></div>`;
+  return top()+`<div class="note">
+    <h1 class="big">幫 ${esc(r.name)} 出題</h1>
+    ${S.theme?`<p>主題：<b>${esc(S.theme)}</b></p>`:''}
+    <p class="sub">寫一個大家都認識的人名或角色。</p>
+    <input type="text" id="secret" maxlength="20" autocomplete="off" autofocus placeholder="例如：孫悟空">
+    <button id="ok" style="width:100%;margin-top:12px;font-size:20px">確定並蓋起來</button></div>`;
+}
+
+function play(){
+  const P=S.players[S.turn];
+  if(S.view==='forehead'){
+    const ask=S.mode==='ask';
+    return `<div class="forehead">
+      <div class="fh-name">${esc(P.secret)}</div>
+      <div class="fh-q">${ask?`${esc(P.name)} 問：${esc(S.q||'（請大聲說出問題）')}`:`${esc(P.name)} 猜：${esc(S.q||'（請大聲說出答案）')}`}</div>
+      ${ask?`<div class="fh-btns"><button class="b-yes ans-btn" data-a="是">是</button><button class="b-no ans-btn" data-a="否">否</button><button class="b-unk ans-btn" data-a="不可考">不可考</button></div>`
+      :`<div class="fh-btns two"><button class="b-yes ans-btn" data-a="猜對">猜對了！</button><button class="b-no ans-btn" data-a="猜錯">猜錯了</button></div>`}
+    </div>`;
+  }
+  if(S.view==='result'){
+    const a=S.last;
+    if(a==='猜對') return top()+`<div class="note" style="text-align:center">
+      <p>${esc(P.name)} 你答對了，你是</p><div class="result" style="font-size:clamp(40px,12vw,80px)">${esc(P.secret)}</div>
+      <p class="sub">第 ${S.order.length} 名完成</p>
+      <button id="cont" style="width:100%;font-size:20px">${S.players.every(p=>p.done)?'看結果':'下一位'}</button></div>`;
+    const again=S.keepOnYes&&a==='是';
+    return top()+`<div class="note" style="text-align:center">
+      <p class="sub">${esc(S.q||'')}</p><div class="result" style="color:${COLORS[a]}">${esc(a==='猜錯'?'猜錯了':a)}</div>
+      <div class="row">${again?`<button id="more" style="font-size:20px">繼續問</button>`:''}<button id="cont" class="${again?'ghost':''}" style="font-size:20px">${again?'換下一位':'下一位'}</button></div></div>`;
+  }
+  const left=S.players.filter(p=>!p.done).length;
+  return top(`<button class="ghost" id="stop" style="min-height:44px">結束並揭曉</button>`)+`<div class="note">
+    <p class="sub">輪到</p><h1 class="big">${esc(P.name)}</h1>
+    <p class="sub">${S.theme?`主題：${esc(S.theme)}・`:''}還有 ${left} 人沒猜到</p>
+    <label class="sub" for="q">要問的問題或猜測（可不填，方便記錄）</label>
+    <input type="text" id="q" maxlength="40" autocomplete="off" value="${esc(S.q)}" placeholder="例如：我是真實人物嗎？">
+    <div class="row" style="margin-top:12px">
+      <button id="raise" style="font-size:19px">舉到額頭・讓大家回答</button>
+      <button id="guess" class="ghost" style="font-size:19px">我要猜</button>
+    </div>
+    <p class="sub" style="margin-top:10px">按下後畫面會顯示你的名字，請直接把螢幕朝外貼在額頭前，由其他人按答案。</p>
+  </div>
+  <div class="note"><h2 style="font-size:20px">${esc(P.name)} 的線索</h2>
+    ${P.log.length?`<ul class="log">${P.log.map(l=>`<li><span>${esc(l.q||'（未記錄問題）')}</span><span class="ans" style="background:${COLORS[l.a]}">${esc(l.a)}</span></li>`).join('')}</ul>`:'<p class="sub">還沒有線索。</p>'}
+  </div>
+  <div class="note"><h2 style="font-size:20px">進度</h2><div class="score">${S.players.map(p=>`<div><span>${esc(p.name)}</span><span>${p.done?`✔ 第 ${S.order.indexOf(S.players.indexOf(p))+1} 名`:`已問 ${p.log.filter(l=>!l.g).length} 題`}</span></div>`).join('')}</div></div>`;
+}
+
+function end(){
+  const done=S.order.map(i=>S.players[i]),rest=S.players.filter(p=>!p.done);
+  return top()+`<div class="note"><h1 class="big">揭曉！</h1>
+    <ol class="rank">${done.map((p,i)=>`<li><b>${i+1}</b><span>${esc(p.name)} 是 <b>${esc(p.secret)}</b>（問了 ${p.log.filter(l=>!l.g).length} 題）</span></li>`).join('')}
+    ${rest.map(p=>`<li><b>—</b><span>${esc(p.name)} 是 <b>${esc(p.secret)}</b>（沒猜到）</span></li>`).join('')}</ol>
+    <div class="row"><button id="again" style="font-size:19px">同一批人再玩</button><button id="reset" class="ghost" style="font-size:19px">重新設定</button></div></div>`;
+}
+
+function startGame(){
+  const names=S.names.map(s=>s.trim()).filter(Boolean);
+  if(names.length<2) return;
+  set({phase:'assign',players:names.map(name=>({name,secret:'',done:false,log:[]})),ai:0,astep:'pass',turn:0,view:'hidden',q:'',order:[]});
+}
+function advance(){
+  if(S.players.every(p=>p.done)) return set({phase:'end'});
+  let t=S.turn;do{t=next(t)}while(S.players[t].done);
+  set({turn:t,view:'hidden',q:'',mode:'ask'});
+}
+
+app.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.classList.contains('pn')){S.names[+t.dataset.i]=t.value;save();const c=app.querySelector('.chain');if(c)c.innerHTML=S.names.map(v=>`<span>${esc(v||'?')}</span>`).join(' → ')+` → <span>${esc(S.names[0]||'?')}</span>`}
+  if(t.id==='theme'){S.theme=t.value;save()}
+  if(t.id==='q'){S.q=t.value;save()}
+});
+app.addEventListener('change',e=>{if(e.target.id==='keep'){S.keepOnYes=e.target.checked;save()}});
+app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='secret'){e.preventDefault();app.querySelector('#ok').click()}});
+app.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const id=b.id;
+  if(id==='add'){S.names.push(String.fromCharCode(65+S.names.length));set({})}
+  else if(b.classList.contains('del')){S.names.splice(+b.dataset.i,1);set({})}
+  else if(id==='go')startGame();
+  else if(id==='ready')set({astep:'input'});
+  else if(id==='ok'){
+    const v=app.querySelector('#secret').value.trim();if(!v)return app.querySelector('#secret').focus();
+    S.players[next(S.ai)].secret=v;
+    if(S.ai+1<S.players.length)set({ai:S.ai+1,astep:'pass'});
+    else set({phase:'play',turn:0,view:'hidden'});
+  }
+  else if(id==='raise')set({view:'forehead',mode:'ask'});
+  else if(id==='guess')set({view:'forehead',mode:'guess'});
+  else if(b.classList.contains('ans-btn')){
+    const a=b.dataset.a,P=S.players[S.turn];
+    P.log.push({q:S.q.trim(),a,g:a.startsWith('猜')});
+    if(a==='猜對'){P.done=true;S.order.push(S.turn)}
+    set({view:'result',last:a});
+  }
+  else if(id==='more')set({view:'hidden',q:''});
+  else if(id==='cont')advance();
+  else if(id==='stop'){app.querySelector('.top').insertAdjacentHTML('afterend',`<div class="warn row" id="cf"><span>確定要結束並公布所有人的名字？</span><button id="stopyes" style="flex:none;background:#fff;color:#000">確定</button><button id="stopno" class="ghost" style="flex:none;color:#fff;box-shadow:inset 0 0 0 2px #fff">取消</button></div>`);b.disabled=true}
+  else if(id==='stopyes')set({phase:'end'});
+  else if(id==='stopno')render();
+  else if(id==='again')set({phase:'assign',players:S.players.map(p=>({name:p.name,secret:'',done:false,log:[]})),ai:0,astep:'pass',turn:0,view:'hidden',q:'',order:[]});
+  else if(id==='reset'){const k=S.names;S=fresh();S.names=k;set({})}
+});
+
+function start(d){
+  S=d&&d.phase?d:null;
+  if(!S){try{S=JSON.parse(localStorage.getItem('whoami-zh'))}catch(e){}}
+  if(!S||!S.phase)S=fresh();
+  render();
+}
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

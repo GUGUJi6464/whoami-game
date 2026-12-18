@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我是誰？猜人名</title>
+<meta name="description" content="中文版「我是誰？」猜人名派對遊戲，每人用自己的手機或電腦加入同一個房間代碼。玩家依序幫下一位出題（A給B、B給C…最後一位給A），每個人看得到別人的名字，只有自己的看不到；輪到的人發問，其他人按「是／否／不可考」回答。便利貼黃色畫面，大按鈕，類似 Who Am I 或 Heads Up 的多人連線版。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd84a,#2b1a3d);--ink:light-dark(#22172e,#fff4cc);--card:light-dark(#fffbe8,#3d2856);--acc:light-dark(#e8453c,#ff7a6b);--sub:light-dark(#6b5a3a,#cbb9e6);--yes:#2f9e5b;--no:#e8453c;--unk:#7b6bd6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2{font-weight:900;line-height:1.1;margin:0 0 .4em}
+button,input{font:inherit}
+button{min-height:48px;border:0;border-radius:14px;padding:10px 18px;font-weight:700;cursor:pointer;background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=text]{width:100%;font-size:18px;padding:12px 14px;border-radius:12px;border:2px solid var(--ink);background:var(--card);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:760px;margin:0 auto;padding:16px 16px 56px;display:grid;gap:18px}
+#hdr:empty,#a:empty,#ctl:empty,#b:empty,#host:empty{display:none}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.logo{font-weight:900;font-size:22px}
+.code{font-weight:900;font-size:22px;letter-spacing:.12em;background:var(--ink);color:var(--bg);border-radius:10px;padding:2px 12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--yes);margin-right:6px}
+.dot.off{background:var(--no)}
+.note{background:var(--card);border-radius:6px;padding:20px;box-shadow:0 10px 0 -4px rgba(0,0,0,.15),0 2px 14px rgba(0,0,0,.12)}
+.tilt{transform:rotate(-.5deg)}
+.big{font-size:clamp(32px,8vw,50px)}
+.sub{color:var(--sub);font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.secret{font-weight:900;font-size:clamp(44px,13vw,96px);line-height:1.05;text-align:center;overflow-wrap:anywhere;margin:8px 0}
+.qline{text-align:center;font-size:20px;font-weight:700;margin:6px 0 12px}
+.ansb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ansb.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ansb button{min-height:72px;font-size:24px;color:#fff}
+.b-yes{background:var(--yes)!important}.b-no{background:var(--no)!important}.b-unk{background:var(--unk)!important}
+.result{font-size:clamp(52px,16vw,100px);font-weight:900;text-align:center;line-height:1;margin:8px 0}
+.list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+.list li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px dashed var(--sub);padding:6px 0}
+.list li.cur{font-weight:900}
+.list .mini{flex:none;min-height:40px;width:44px;padding:0}
+.pill{flex:none;font-weight:900;border-radius:8px;padding:0 10px;color:#fff}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700;margin:10px 0}
+.chain span{background:var(--ink);color:var(--bg);border-radius:999px;padding:2px 12px}
+.warn{background:var(--acc);color:#fff;border-radius:10px;padding:10px 14px;font-weight:700}
+label.ck{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:16px}
+label.ck input{width:22px;height:22px}
+a{color:inherit}
+</style>
+<main>
+  <div id="hdr"></div>
+  <div id="a"><div class="note"><h1 class="big">我是誰？</h1><p>載入中…</p></div></div>
+  <div id="ctl"></div>
+  <div id="host"></div>
+  <div id="b"></div>
+</main>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// 簡易連線層：用 PeerJS（WebRTC）讓同房間的裝置互傳狀態。
+// 第一個進房的人當「中繼站」，其他人連到他；中繼站離開時，其他人自動有一位接手。
+window.makeRoomNS=function(){
+  return{join:async name=>makeRoom(name)};
+  function makeRoom(name){
+    const RID='whoami-zh-'+name;
+    let peer=null,conn=null,myId=null,connected=false,left=false,mine={},list=[];
+    const subs=[],csubs=[],rc={},all=new Map();
+    const fire=()=>{for(const f of subs)setTimeout(()=>f({}),0)};
+    const setConn=c=>{if(connected!==c){connected=c;for(const f of csubs)f(c)}};
+    function bcast(){list=[...all].map(([id,v])=>({peer:id,presence:v.presence,updatedAt:v.updatedAt}));for(const k in rc)if(rc[k].open)try{rc[k].send({t:'all',l:list})}catch(e){}fire()}
+    function kill(){try{peer&&peer.destroy()}catch(e){}peer=null;conn=null;for(const k in rc)delete rc[k]}
+    function lost(){if(left)return;setConn(false);kill();setTimeout(start,400+Math.random()*1600)}
+    function asRelay(){return new Promise(res=>{
+      const p=new Peer(RID);let ok=false;
+      p.on('open',id=>{ok=true;peer=p;myId=id;all.clear();all.set(id,{presence:mine,updatedAt:Date.now()});setConn(true);bcast();res(true)});
+      p.on('connection',c=>{
+        c.on('open',()=>{rc[c.peer]=c;bcast()});
+        c.on('data',d=>{if(d&&d.t==='p'&&d.presence&&typeof d.presence==='object'){all.set(c.peer,{presence:d.presence,updatedAt:Date.now()});bcast()}});
+        const gone=()=>{delete rc[c.peer];if(all.delete(c.peer))bcast()};c.on('close',gone);c.on('error',gone);
+      });
+      p.on('disconnected',()=>{if(!left&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch(e){}},1000)});
+      p.on('error',e=>{if(!ok){try{p.destroy()}catch(x){}res(e&&e.type==='unavailable-id'?'taken':'err')}});
+    })}
+    function asClient(){return new Promise(res=>{
+      const p=new Peer();let done=false;peer=p;
+      const fin=v=>{if(!done){done=true;clearTimeout(to);res(v)}};
+      const to=setTimeout(()=>fin(false),9000);
+      p.on('open',id=>{myId=id;
+        const c=p.connect(RID,{reliable:true});conn=c;
+        c.on('open',()=>{setConn(true);try{c.send({t:'p',presence:mine})}catch(e){}fin(true)});
+        c.on('data',d=>{if(d&&d.t==='all'&&Array.isArray(d.l)){list=d.l;fire()}});
+        const bad=()=>{if(done)lost();else fin(false)};c.on('close',bad);c.on('error',bad);
+      });
+      p.on('error',()=>{if(!done)fin(false)});
+      p.on('disconnected',()=>{if(!left&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch(e){}},1000)});
+    })}
+    async function start(){
+      if(left)return;
+      const r=await asRelay();if(left)return;
+      if(r===true)return;
+      if(r==='err'){setTimeout(start,2500);return}
+      const c=await asClient();if(left)return;
+      if(!c){kill();setTimeout(start,600+Math.random()*1500)}
+    }
+    start();
+    return{
+      presence:async patch=>{
+        mine={...mine,...JSON.parse(JSON.stringify(patch))};for(const k in mine)if(mine[k]===null)delete mine[k];
+        if(myId&&all.has(myId)&&peer&&peer.id===RID){all.set(myId,{presence:mine,updatedAt:Date.now()});bcast()}
+        else if(conn&&conn.open)try{conn.send({t:'p',presence:mine})}catch(e){}
+        fire();
+      },
+      peers:()=>{const out=list.filter(x=>x.peer!==myId).map(x=>({...x,kind:'viewer',isMe:false}));out.push({peer:myId||'me',presence:mine,updatedAt:Date.now(),kind:'viewer',isMe:true});return out},
+      onPeers:f=>{subs.push(f);setTimeout(()=>f({}),0);return()=>{}},
+      onConnection:f=>{csubs.push(f);setTimeout(()=>f(connected),0);return()=>{}},
+      connected:()=>connected,
+      leave:async()=>{left=true;setConn(false);kill()}
+    };
+  }
+};
+</script>
+<script>
+{
+const ABC='abcdefghjkmnpqrstuvwxyz23456789';
+const rid=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>ABC[b%ABC.length]).join('');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const COL={'是':'var(--yes)','否':'var(--no)','不可考':'var(--unk)','猜對':'var(--yes)','猜錯':'var(--no)'};
+const LS='whoami-online-v1';
+
+let me=null;
+try{me=JSON.parse(localStorage.getItem(LS))}catch(e){}
+if(!me||!me.pid)me={pid:rid(10),name:'',code:'',host:false,G:null,lastG:null,give:null,log:[],done:false,cur:null,ans:null,passed:-1,last:null,r:0,sc:{},nc:{}};
+me.sc=me.sc||{};me.nc=me.nc||{};
+const draft={name:me.name||'',code:'',secret:'',q:'',theme:me.G?.theme||''};
+let NS=null,R=null,conn=false,status='',joining=false,confirmEnd=false;
+
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
+function pub(){
+  if(!R)return;
+  R.presence({pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log.slice(-20),done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r}).catch(()=>{});
+}
+function players(){
+  const m={};
+  if(R)for(const p of R.peers()){
+    const pr=p.presence;if(!pr||typeof pr.pid!=='string'||p.kind!=='viewer')continue;
+    if(!m[pr.pid]||m[pr.pid]._at<p.updatedAt)m[pr.pid]={...pr,_at:p.updatedAt};
+  }
+  m[me.pid]={pid:me.pid,name:me.name,g:me.host?me.G:null,give:me.give,log:me.log,done:me.done,cur:me.cur,ans:me.ans,passed:me.passed,r:me.r};
+  return m;
+}
+function pickGame(P){
+  let g=null;
+  for(const id in P){const x=P[id].g;if(x&&typeof x==='object'&&Array.isArray(x.order)&&(!g||(x.v|0)>(g.v|0)))g=x}
+  return g;
+}
+const nameOf=(P,id)=>String(P[id]?.name||me.nc[id]||'？').slice(0,12);
+function secretOf(P,id){
+  for(const k in P){const gv=P[k].give;if(gv&&gv.to===id&&gv.secret)return String(gv.secret).slice(0,20)}
+  return me.sc[id]||'';
+}
+const targetOf=(g,id)=>{const i=g.order.indexOf(id);return i<0?null:g.order[(i+1)%g.order.length]};
+
+let P={},g=null;
+function tick(){
+  P=players();
+  let ch=false;
+  for(const id in P){
+    if(P[id].name&&me.nc[id]!==P[id].name){me.nc[id]=String(P[id].name).slice(0,12);ch=true}
+    const gv=P[id].give;if(gv&&typeof gv.to==='string'&&gv.secret&&me.sc[gv.to]!==gv.secret&&(!g||P[id].r===g.r)){me.sc[gv.to]=String(gv.secret).slice(0,20);ch=true}
+  }
+  g=pickGame(P);
+  if(me.host&&me.G&&g&&g!==me.G&&g.hostPid!==me.pid&&(g.v|0)>(me.G.v|0)){me.host=false;me.G=null;ch=true}
+  if(g){me.lastG=g;}
+  let pubNeeded=false;
+  if(g&&g.r!==me.r){me.r=g.r;me.give=null;me.log=[];me.done=false;me.cur=null;me.ans=null;me.passed=-1;me.last=null;me.sc={};pubNeeded=true}
+  if(g&&me.cur&&(g.phase!=='play'||g.order[g.turn]!==me.pid||me.cur.k!==g.k)){me.cur=null;pubNeeded=true}
+  // asker: take first answer to my question
+  if(g&&g.phase==='play'&&g.order[g.turn]===me.pid&&me.cur){
+    for(const id in P){
+      if(id===me.pid)continue;const a=P[id].ans;
+      if(a&&a.id===me.cur.id&&COL[a.a]&&(me.cur.mode==='guess')===a.a.startsWith('猜')){resolve(a.a,nameOf(P,id));pubNeeded=true;break}
+    }
+  }
+  if(hostLogic())pubNeeded=true;
+  if(pubNeeded||ch){save()}
+  if(pubNeeded)pub();
+  render();
+}
+function resolve(a,by){
+  const k=me.cur.k;
+  me.log.push({q:me.cur.q,a,g:me.cur.mode==='guess'?1:0,by});
+  me.log=me.log.slice(-20);
+  me.cur=null;me.last={a,k,q:me.log[me.log.length-1].q};
+  if(a==='猜對'){me.done=true;me.passed=k}
+  else if(!(a==='是'&&g.keepOnYes))me.passed=k;
+}
+function hostLogic(){
+  if(!me.host||!me.G)return false;
+  const G=me.G;let ch=false;
+  if(G.phase==='lobby'){
+    const f=G.order.filter(id=>P[id]);if(f.length!==G.order.length){G.order=f;ch=true}
+    for(const id in P)if(!G.order.includes(id)){G.order.push(id);ch=true}
+  }
+  if(G.phase==='play'){
+    for(const id of G.order)if(P[id]&&P[id].r===G.r&&P[id].done&&!G.fin.includes(id)){G.fin.push(id);ch=true}
+    const cp=P[G.order[G.turn]];
+    if(G.fin.length>=G.order.length){G.phase='end';ch=true}
+    else if(G.fin.includes(G.order[G.turn])||(cp&&cp.r===G.r&&cp.passed===G.k)){advance(G);ch=true}
+  }
+  if(ch){G.v=(G.v|0)+1;save()}
+  return ch;
+}
+function advance(G){
+  if(G.fin.length>=G.order.length){G.phase='end';return}
+  let t=G.turn;
+  for(let i=0;i<G.order.length;i++){t=(t+1)%G.order.length;if(!G.fin.includes(G.order[t]))break}
+  G.turn=t;G.k++;
+}
+function hostSet(fn){if(!me.host||!me.G)return;fn(me.G);me.G.v=(me.G.v|0)+1;save();pub();tick()}
+
+// ---------- rendering ----------
+const cache={};
+function sec(id,html){
+  if(cache[id]===html)return;
+  const el=$(id),ae=document.activeElement,fid=ae&&el.contains(ae)?ae.id:null;
+  el.innerHTML=html;cache[id]=html;
+  for(const i of el.querySelectorAll('input[data-d]'))i.value=draft[i.dataset.d]??'';
+  if(fid&&$(fid))$(fid).focus();
+}
+function render(){
+  const v=view();
+  for(const k of['hdr','a','ctl','host','b'])sec(k,v[k]||'');
+}
+const plist=(arr)=>`<ul class="list">${arr.join('')}</ul>`;
+
+function view(){
+  if(!me.code||!R)return home();
+  const hdr=`<div class="top"><span class="logo">我是誰？</span><span class="row" style="flex:none;gap:8px"><span class="sub"><span class="dot ${conn?'':'off'}"></span>${conn?'已連線':'連線中…'}</span><span class="code">${esc(me.code.toUpperCase())}</span><button class="ghost" id="copy" style="min-height:40px;padding:4px 12px">複製代碼</button><button class="ghost" id="leave" style="min-height:40px;padding:4px 12px">離開</button></span></div>`;
+  if(!g)return{hdr,a:`<div class="note"><h2>等待房主…</h2><p class="sub">房間代碼 <b>${esc(me.code.toUpperCase())}</b>。請房主打開這個頁面；如果房主離開了，可以由你接手。</p></div>`,ctl:`<div class="row"><button id="takeover" class="ghost">由我接手當房主</button></div>`};
+  const fn={lobby:vLobby,assign:vAssign,play:vPlay,end:vEnd}[g.phase]||vLobby;
+  const v=fn();v.hdr=hdr;
+  if(me.host&&g.phase!=='lobby'&&g.phase!=='end')v.host=`<div class="note"><p class="sub" style="margin:0 0 8px">房主控制</p><div class="row">${g.phase==='play'?'<button class="ghost" id="skip">跳過目前這位</button>':''}${confirmEnd?'<button id="endyes" style="background:var(--acc);color:#fff">確定結束並揭曉</button><button class="ghost" id="endno">取消</button>':'<button class="ghost" id="end">結束並揭曉</button>'}</div></div>`;
+  return v;
+}
+function home(){
+  return{a:`<div class="note tilt"><h1 class="big">我是誰？<br>猜頭上的名字</h1>
+  <p>每人用自己的手機或電腦，輸入同一個房間代碼就能一起玩。大家依序幫下一位出題，<b>你看得到別人的名字，只有自己的看不到</b>。輪到你時發問，其他人按「是／否／不可考」回答。</p>
+  ${status?`<div class="warn">${esc(status)}</div>`:''}</div>`,
+  ctl:`<div class="note"><label class="sub" for="in-name">你的暱稱</label><input type="text" id="in-name" data-d="name" maxlength="12" autocomplete="off" placeholder="例如：嘉威">
+  <div class="row" style="margin-top:14px"><button id="create" ${NS?'':'disabled'}>建立新房間</button></div>
+  <p class="sub" style="margin:16px 0 4px">或輸入朋友給你的房間代碼</p>
+  <div class="row"><input type="text" id="in-code" data-d="code" maxlength="6" autocomplete="off" placeholder="例如：K7QM" style="flex:2 1 140px;text-transform:uppercase"><button id="join" class="ghost" style="flex:1 1 100px" ${NS?'':'disabled'}>加入</button></div>
+  ${NS?'':'<p class="sub">正在連線到遊戲伺服器…</p>'}</div>`,
+  b:`<p class="sub" style="text-align:center">大家在同一台手機輪流傳？用<a href="local.html">單機版</a>。</p>`};
+}
+function chainHtml(){const o=g.order;return`<div class="chain">${o.map(id=>`<span>${esc(nameOf(P,id))}</span>`).join(' → ')}${o.length?` → <span>${esc(nameOf(P,o[0]))}</span>`:''}</div>`}
+function vLobby(){
+  const o=g.order;
+  const a=`<div class="note tilt"><p class="sub">房間代碼（傳給朋友）</p><h1 class="big" style="letter-spacing:.12em">${esc(me.code.toUpperCase())}</h1>
+    <p class="sub">已加入 ${o.length} 人。出題順序：</p>${chainHtml()}
+    ${g.theme?`<p>主題：<b>${esc(g.theme)}</b></p>`:''}
+    <p class="sub">${me.host?'等大家都進來後按「開始出題」。':'等房主開始。'}</p></div>`;
+  const b=`<div class="note"><h2 style="font-size:20px">玩家</h2>${plist(o.map((id,i)=>`<li><span>${i+1}. ${esc(nameOf(P,id))}${id===me.pid?'（你）':''}${P[id]?.g?' 👑':''}</span>${me.host?`<span class="row" style="flex:none;gap:6px"><button class="ghost mini mv" data-i="${i}" data-d="-1" aria-label="往前" ${i===0?'disabled':''}>↑</button><button class="ghost mini mv" data-i="${i}" data-d="1" aria-label="往後" ${i===o.length-1?'disabled':''}>↓</button></span>`:''}</li>`))}</div>`;
+  const ctl=me.host?`<div class="note"><label class="sub" for="in-theme">主題（可不填，例如：電競選手、動漫角色）</label><input type="text" id="in-theme" data-d="theme" maxlength="30" autocomplete="off">
+    <label class="ck"><input type="checkbox" id="keep" ${g.keepOnYes?'checked':''}> 答「是」可以繼續問</label>
+    <button id="start" style="width:100%;font-size:20px" ${o.length<2?'disabled':''}>開始出題（${o.length} 人）</button></div>`:'';
+  return{a,b,ctl};
+}
+function vAssign(){
+  const tgt=targetOf(g,me.pid);
+  const gaveOk=id=>{const t=targetOf(g,id),pr=P[id];return pr&&pr.r===g.r&&pr.give&&pr.give.to===t&&pr.give.secret};
+  const allOk=g.order.every(gaveOk);
+  let a,ctl='';
+  if(!tgt)a=`<div class="note"><h2>這局你在旁觀</h2><p class="sub">你晚到了，下一局就能加入。可以先幫忙回答問題。</p></div>`;
+  else{
+    const mine=me.give&&me.give.to===tgt&&me.give.secret;
+    a=`<div class="note tilt"><p class="sub">出題時間</p><h1 class="big">幫 ${esc(nameOf(P,tgt))} 出題</h1>
+      ${g.theme?`<p>主題：<b>${esc(g.theme)}</b></p>`:''}
+      ${mine?`<p>已送出：<b>${esc(me.give.secret)}</b>（遊戲開始前都可以改）</p>`:`<p class="sub">寫一個大家都認識的人名或角色，${esc(nameOf(P,tgt))} 看不到。</p>`}</div>`;
+    ctl=`<div class="note"><div class="row"><input type="text" id="in-secret" data-d="secret" maxlength="20" autocomplete="off" placeholder="例如：孫悟空" style="flex:2 1 180px"><button id="give" style="flex:1 1 100px">送出</button></div></div>`;
+  }
+  const b=`<div class="note"><h2 style="font-size:20px">出題進度</h2>${chainHtml()}${plist(g.order.map(id=>`<li><span>${esc(nameOf(P,id))} → ${esc(nameOf(P,targetOf(g,id)))}</span><span>${gaveOk(id)?'✔ 已出題':P[id]?'出題中…':'離線'}</span></li>`))}
+    ${me.host?`<button id="play" style="width:100%;margin-top:14px;font-size:20px" ${allOk?'':'disabled'}>${allOk?'全部出好了，開始遊戲':'等大家出題…'}</button>`:''}</div>`;
+  return{a,ctl,b};
+}
+function logHtml(log){return log&&log.length?plist(log.map(l=>`<li><span>${esc(l.q||'（沒有寫問題）')}</span><span class="pill" style="background:${COL[l.a]||'gray'}">${esc(l.a)}</span></li>`)):'<p class="sub">還沒有線索。</p>'}
+function boardHtml(){
+  return`<div class="note"><h2 style="font-size:20px">大家頭上的名字</h2>${plist(g.order.map(id=>{const fin=g.fin.indexOf(id);const isMe=id===me.pid;return`<li class="${g.order[g.turn]===id?'cur':''}"><span>${esc(nameOf(P,id))}${isMe?'（你）':''}${P[id]?'':'・離線'}</span><span>${isMe&&fin<0?'？？？':esc(secretOf(P,id)||'？')}${fin>=0?` ✔ 第${fin+1}名`:''}</span></li>`}))}</div>`;
+}
+function vPlay(){
+  const cid=g.order[g.turn],cp=P[cid]||{},cname=nameOf(P,cid);
+  const cpLog=Array.isArray(cp.log)?cp.log:[];
+  if(cid===me.pid){
+    let a;
+    const last=me.last&&me.last.k===g.k?me.last:null;
+    if(me.cur)a=`<div class="note tilt"><p class="sub">輪到你</p><p class="qline">${me.cur.mode==='guess'?'你猜':'你問'}：「${esc(me.cur.q||'（請用說的）')}」</p><h1 class="big" style="text-align:center">等大家回答…</h1></div>`;
+    else if(last&&!me.done)a=`<div class="note tilt" style="text-align:center"><p class="sub">${esc(last.q||'')}</p><div class="result" style="color:${COL[last.a]}">${esc(last.a==='猜錯'?'猜錯了':last.a)}</div>${me.passed===g.k?'<p class="sub">換下一位…</p>':'<p>答「是」，你可以繼續問！</p>'}</div>`;
+    else a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">問一個是非題</h1><p class="sub">例如：我是真實人物嗎？我還活著嗎？我是男生嗎？</p></div>`;
+    const canAsk=!me.cur&&me.passed!==g.k&&!me.done;
+    const ctl=canAsk?`<div class="note"><input type="text" id="in-q" data-d="q" maxlength="30" autocomplete="off" placeholder="輸入問題，或你猜的答案"><div class="row" style="margin-top:10px"><button id="ask" style="font-size:19px">發問</button><button id="guess" class="ghost" style="font-size:19px">我要猜</button>${last&&last.a==='是'?'<button id="pass" class="ghost">換下一位</button>':''}</div></div>`:'';
+    return{a,ctl,b:`<div class="note"><h2 style="font-size:20px">你的線索</h2>${logHtml(me.log)}</div>`+boardHtml()};
+  }
+  const sec_=secretOf(P,cid);
+  let inner;
+  const cur=cp.cur&&cp.cur.k===g.k&&cp.r===g.r?cp.cur:null;
+  if(cur){
+    const answered=me.ans&&me.ans.id===cur.id;
+    inner=`<p class="qline">${esc(cname)} ${cur.mode==='guess'?'猜':'問'}：「${esc(cur.q||'（用說的）')}」</p>`+
+      (answered?`<p style="text-align:center">你回答了 <span class="pill" style="background:${COL[me.ans.a]}">${esc(me.ans.a)}</span></p>`
+      :cur.mode==='guess'?`<div class="ansb two"><button class="b-yes ans" data-a="猜對">猜對了！</button><button class="b-no ans" data-a="猜錯">猜錯了</button></div>`
+      :`<div class="ansb"><button class="b-yes ans" data-a="是">是</button><button class="b-no ans" data-a="否">否</button><button class="b-unk ans" data-a="不可考">不可考</button></div>`);
+  }else{
+    const l=cpLog[cpLog.length-1];
+    inner=`<p class="qline sub">等 ${esc(cname)} 發問…</p>`+(l?`<p style="text-align:center">上一題：${esc(l.q||'')} → <span class="pill" style="background:${COL[l.a]||'gray'}">${esc(l.a)}</span></p>`:'');
+  }
+  const a=`<div class="note tilt"><p class="sub">輪到 <b>${esc(cname)}</b>${P[cid]?'':'（離線中）'}，他頭上是</p><div class="secret">${esc(sec_||'？')}</div>${inner}</div>`;
+  const myLast=me.last&&me.last.k===g.k-1&&!me.done?`<div class="note"><p style="margin:0">你剛才${esc(me.last.q?'問「'+me.last.q+'」':'那一題')}：<span class="pill" style="background:${COL[me.last.a]}">${esc(me.last.a==='猜錯'?'猜錯了':me.last.a)}</span></p></div>`:'';
+  const mine=g.order.includes(me.pid)?`<div class="note"><h2 style="font-size:20px">你的線索</h2>${logHtml(me.log)}</div>`:'';
+  return{a,ctl:myLast,b:`<div class="note"><h2 style="font-size:20px">${esc(cname)} 的線索</h2>${logHtml(cpLog)}</div>`+mine+boardHtml()};
+}
+function vEnd(){
+  const rest=g.order.filter(id=>!g.fin.includes(id));
+  const a=`<div class="note tilt"><h1 class="big">揭曉！</h1>${plist([...g.fin.map((id,i)=>`<li><span><b>${i+1}.</b> ${esc(nameOf(P,id))}${id===me.pid?'（你）':''}</span><b>${esc(secretOf(P,id))}</b></li>`),...rest.map(id=>`<li><span>— ${esc(nameOf(P,id))}${id===me.pid?'（你）':''}（沒猜到）</span><b>${esc(secretOf(P,id))}</b></li>`)])}</div>`;
+  const ctl=me.host?`<div class="row"><button id="again" style="font-size:19px">同一批人再玩一局</button><button id="lobby" class="ghost" style="font-size:19px">回到大廳</button></div>`:`<p class="sub" style="text-align:center">等房主開新局。</p>`;
+  return{a,ctl};
+}
+
+// ---------- actions ----------
+async function connect(){
+  if(!NS||joining)return;
+  joining=true;status='';
+  try{
+    R=await NS.join('wai-'+me.code);
+    R.onConnection(c=>{conn=c;render()},()=>{});
+    R.onPeers(()=>tick(),e=>{status='連線中斷了，請重新整理頁面。';R=null;render()});
+    pub();
+  }catch(e){R=null;status='無法加入房間，請重新整理再試一次。'}
+  joining=false;tick();
+}
+function newRound(G,phase){
+  const f=G.order.filter(id=>P[id]);for(const id in P)if(!f.includes(id))f.push(id);
+  Object.assign(G,{phase,order:f,turn:0,k:0,fin:[],r:(G.r|0)+1});
+}
+document.addEventListener('input',e=>{
+  const t=e.target;if(!t.dataset||!t.dataset.d)return;
+  draft[t.dataset.d]=t.value;
+  if(t.id==='in-theme'&&me.host&&me.G){me.G.theme=t.value.slice(0,30);me.G.v++;save();pub()}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing)return;
+  const map={'in-q':'ask','in-secret':'give','in-code':'join','in-name':'create'};
+  const b=map[e.target.id]&&$(map[e.target.id]);if(b&&!b.disabled){e.preventDefault();b.click()}
+});
+document.addEventListener('change',e=>{if(e.target.id==='keep')hostSet(G=>{G.keepOnYes=e.target.checked})});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||b.disabled)return;
+  const id=b.id;
+  const needName=()=>{const n=draft.name.trim().slice(0,12);if(!n){status='請先輸入暱稱。';render();$('in-name')?.focus();return null}return n};
+  if(id==='create'){const n=needName();if(!n)return;me.name=n;me.code=rid(4);me.host=true;me.r=1;me.G={phase:'lobby',order:[me.pid],turn:0,k:0,fin:[],theme:draft.theme.trim(),keepOnYes:true,hostPid:me.pid,v:1,r:1};me.give=null;me.log=[];me.sc={};save();connect()}
+  else if(id==='join'){const n=needName();if(!n)return;const c=draft.code.trim().toLowerCase().replace(/[^a-z0-9]/g,'');if(c.length<3){status='請輸入房間代碼。';render();return}me.name=n;me.code=c;me.host=false;me.G=null;me.r=0;save();connect()}
+  else if(id==='copy'){try{navigator.clipboard.writeText(me.code.toUpperCase()).then(()=>{b.textContent='已複製';setTimeout(()=>render(),1200);cache.hdr=''},()=>{})}catch(err){}}
+  else if(id==='leave'){if(R)R.leave().catch(()=>{});R=null;me.code='';me.host=false;me.G=null;me.lastG=null;save();g=null;render()}
+  else if(id==='takeover'){const base=me.lastG?JSON.parse(JSON.stringify(me.lastG)):{phase:'lobby',order:[],turn:0,k:0,fin:[],theme:'',keepOnYes:true,r:me.r||1};me.host=true;me.G={...base,hostPid:me.pid,v:(base.v|0)+1};save();pub();tick()}
+  else if(b.classList.contains('mv')){const i=+b.dataset.i,d=+b.dataset.d;hostSet(G=>{const j=i+d;if(j<0||j>=G.order.length)return;[G.order[i],G.order[j]]=[G.order[j],G.order[i]]})}
+  else if(id==='start')hostSet(G=>{newRound(G,'assign')});
+  else if(id==='give'){const s=draft.secret.trim().slice(0,20);const t=targetOf(g,me.pid);if(!s||!t){$('in-secret')?.focus();return}me.give={to:t,secret:s};draft.secret='';save();pub();cache.ctl='';tick()}
+  else if(id==='play')hostSet(G=>{G.phase='play';G.turn=0;G.k=1;G.fin=[]});
+  else if(id==='ask'||id==='guess'){if(!g)return;me.cur={id:rid(6),k:g.k,q:draft.q.trim().slice(0,30),mode:id==='guess'?'guess':'ask'};draft.q='';save();pub();tick()}
+  else if(id==='pass'){if(g){me.passed=g.k;save();pub();tick()}}
+  else if(b.classList.contains('ans')){const cp=P[g.order[g.turn]];if(cp&&cp.cur){me.ans={id:cp.cur.id,a:b.dataset.a};save();pub();tick()}}
+  else if(id==='skip')hostSet(G=>advance(G));
+  else if(id==='end'){confirmEnd=true;render()}
+  else if(id==='endno'){confirmEnd=false;render()}
+  else if(id==='endyes'){confirmEnd=false;hostSet(G=>{G.phase='end'})}
+  else if(id==='again')hostSet(G=>newRound(G,'assign'));
+  else if(id==='lobby')hostSet(G=>newRound(G,'lobby'));
+});
+
+render();
+(async()=>{
+  NS=window.Peer&&window.makeRoomNS?window.makeRoomNS():null
+  if(!NS){status='連線元件載入失敗，請檢查網路後重新整理，或改用單機版。';render();return}
+  render();
+  if(me.code)connect();
+})();
+}
+</script>
+</body>
+</html>
