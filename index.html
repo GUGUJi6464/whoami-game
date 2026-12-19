@@ -155,8 +155,9 @@ try{me=JSON.parse(sessionStorage.getItem(LS))}catch(e){}
 if(!me||!me.pid)me={pid:rid(10),name:'',code:'',host:false,G:null,lastG:null,give:null,log:[],done:false,cur:null,ans:null,passed:-1,last:null,r:0,sc:{},nc:{}};
 me.sc=me.sc||{};me.nc=me.nc||{};me.chat=Array.isArray(me.chat)?me.chat:[];
 const chatAll=new Map();let chatOpen=false,chatSeen=Date.now(),chatCache='';
-const draft={name:me.name||'',code:'',secret:'',q:'',theme:me.G?.theme||''};
-let NS=null,R=null,conn=false,status='',joining=false,confirmEnd=false;
+const draft={name:me.name||'',code:'',secret:'',q:'',ans:'',theme:me.G?.theme||''};
+let NS=null,R=null,conn=false,status='',joining=false,confirmEnd=false,ansMode=false;
+const norm=x=>String(x||'').toLowerCase().replace(/[\s·・．.。,，、'’"「」『』()（）!！?？-]/g,'');
 
 const save=()=>{try{sessionStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
 function pub(){
@@ -337,7 +338,7 @@ function vAssign(){
     ${me.host?`<button id="play" style="width:100%;margin-top:14px;font-size:20px" ${allOk?'':'disabled'}>${allOk?'全部出好了，開始遊戲':'等大家出題…'}</button>`:''}</div>`;
   return{a,ctl,b};
 }
-function logHtml(log){return log&&log.length?plist(log.map(l=>`<li><span>${esc(l.q||'（沒有寫問題）')}</span><span class="pill" style="background:${COL[l.a]||'gray'}">${esc(l.a)}</span></li>`)):'<p class="sub">還沒有線索。</p>'}
+function logHtml(log){return log&&log.length?plist(log.map(l=>`<li><span>${l.g?'回答：':''}${esc(l.q||'（沒有寫問題）')}</span><span class="pill" style="background:${COL[l.a]||'gray'}">${esc(l.a)}</span></li>`)):'<p class="sub">還沒有線索。</p>'}
 function boardHtml(){
   return`<div class="note"><h2 style="font-size:20px">大家頭上的名字</h2>${plist(g.order.map(id=>{const fin=g.fin.indexOf(id);const isMe=id===me.pid;return`<li class="${g.order[g.turn]===id?'cur':''}"><span>${esc(nameOf(P,id))}${isMe?'（你）':''}${P[id]?'':'・離線'}</span><span>${isMe&&fin<0?'？？？':esc(secretOf(P,id)||'？')}${fin>=0?` ✔ 第${fin+1}名`:''}</span></li>`}))}</div>`;
 }
@@ -347,11 +348,13 @@ function vPlay(){
   if(cid===me.pid){
     let a;
     const last=me.last&&me.last.k===g.k?me.last:null;
-    if(me.cur)a=`<div class="note tilt"><p class="sub">輪到你</p><p class="qline">${me.cur.mode==='guess'?'你猜':'你問'}：「${esc(me.cur.q||'（請用說的）')}」</p><h1 class="big" style="text-align:center">等大家回答…</h1></div>`;
-    else if(last&&!me.done)a=`<div class="note tilt" style="text-align:center"><p class="sub">${esc(last.q||'')}</p><div class="result" style="color:${COL[last.a]}">${esc(last.a==='猜錯'?'猜錯了':last.a)}</div>${me.passed===g.k?'<p class="sub">換下一位…</p>':'<p>答「是」，你可以繼續問！</p>'}</div>`;
-    else a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">問一個是非題</h1><p class="sub">例如：我是真實人物嗎？我還活著嗎？我是男生嗎？</p></div>`;
+    if(me.cur)a=`<div class="note tilt"><p class="sub">輪到你</p><p class="qline">${me.cur.mode==='guess'?'你的答案':'你問'}：「${esc(me.cur.q||'')}」</p><h1 class="big" style="text-align:center">${me.cur.mode==='guess'?'等大家判斷…':'等大家回答…'}</h1></div>`;
+    else if(last&&!me.done)a=`<div class="note tilt" style="text-align:center"><p class="sub">${esc(last.q||'')}</p><div class="result" style="color:${COL[last.a]}">${esc(last.a==='猜錯'?'猜錯了':last.a)}</div>${me.passed===g.k?'<p class="sub">換下一位…</p>':'<p>答「是」，繼續問下一題！</p>'}</div>`;
+    else if(ansMode)a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">你覺得你是誰？</h1><p class="sub">寫出答案，大家會判斷對不對。答錯就換下一位。</p></div>`;
+    else a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">問一個是非題</h1><p class="sub">大家回答「是」你就繼續問；「否」或「不可考」就換下一位。知道答案了就按「我要回答」。</p></div>`;
     const canAsk=!me.cur&&me.passed!==g.k&&!me.done;
-    const ctl=canAsk?`<div class="note"><input type="text" id="in-q" data-d="q" maxlength="30" autocomplete="off" placeholder="輸入問題，或你猜的答案"><div class="row" style="margin-top:10px"><button id="ask" style="font-size:19px">發問</button><button id="guess" class="ghost" style="font-size:19px">我要猜</button>${last&&last.a==='是'?'<button id="pass" class="ghost">換下一位</button>':''}</div></div>`:'';
+    const ctl=!canAsk?'':ansMode?`<div class="note"><label class="sub" for="in-ans">你的答案</label><input type="text" id="in-ans" data-d="ans" maxlength="20" autocomplete="off" placeholder="例如：孫悟空"><div class="row" style="margin-top:10px"><button id="sendans" style="font-size:19px">送出答案</button><button id="cancelans" class="ghost" style="font-size:19px">先不要，繼續問</button></div></div>`
+      :`<div class="note"><label class="sub" for="in-q">你的問題</label><input type="text" id="in-q" data-d="q" maxlength="30" autocomplete="off" placeholder="例如：我是真實人物嗎？"><div class="row" style="margin-top:10px"><button id="ask" style="font-size:19px">發問</button><button id="toans" class="ghost" style="font-size:19px">我要回答</button></div></div>`;
     return{a,ctl,b:`<div class="note"><h2 style="font-size:20px">你的線索</h2>${logHtml(me.log)}</div>`+boardHtml()};
   }
   const sec_=secretOf(P,cid);
@@ -359,7 +362,7 @@ function vPlay(){
   const cur=cp.cur&&cp.cur.k===g.k&&cp.r===g.r?cp.cur:null;
   if(cur){
     const answered=me.ans&&me.ans.id===cur.id;
-    inner=`<p class="qline">${esc(cname)} ${cur.mode==='guess'?'猜':'問'}：「${esc(cur.q||'（用說的）')}」</p>`+
+    inner=`<p class="qline">${esc(cname)} ${cur.mode==='guess'?'回答':'問'}：「${esc(cur.q||'')}」</p>${cur.mode==='guess'&&!(me.ans&&me.ans.id===cur.id)?'<p class="sub" style="text-align:center">跟上面的名字一樣嗎？</p>':''}`+
       (answered?`<p style="text-align:center">你回答了 <span class="pill" style="background:${COL[me.ans.a]}">${esc(me.ans.a)}</span></p>`
       :cur.mode==='guess'?`<div class="ansb two"><button class="b-yes ans" data-a="猜對">猜對了！</button><button class="b-no ans" data-a="猜錯">猜錯了</button></div>`
       :`<div class="ansb"><button class="b-yes ans" data-a="是">是</button><button class="b-no ans" data-a="否">否</button><button class="b-unk ans" data-a="不可考">不可考</button></div>`);
@@ -403,7 +406,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('keydown',e=>{
   if(e.target.id==='chatin'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();sendChat(e.target.value);e.target.value='';return}
   if(e.key!=='Enter'||e.isComposing)return;
-  const map={'in-q':'ask','in-secret':'give','in-code':'join','in-name':'create'};
+  const map={'in-q':'ask','in-ans':'sendans','in-secret':'give','in-code':'join','in-name':'create'};
   const b=map[e.target.id]&&$(map[e.target.id]);if(b&&!b.disabled){e.preventDefault();b.click()}
 });
 document.addEventListener('change',e=>{if(e.target.id==='keep')hostSet(G=>{G.keepOnYes=e.target.checked})});
@@ -424,7 +427,14 @@ document.addEventListener('click',e=>{
   else if(id==='start')hostSet(G=>{newRound(G,'assign')});
   else if(id==='give'){const s=draft.secret.trim().slice(0,20);const t=targetOf(g,me.pid);if(!s||!t){$('in-secret')?.focus();return}me.give={to:t,secret:s};draft.secret='';save();pub();cache.ctl='';tick()}
   else if(id==='play')hostSet(G=>{G.phase='play';G.turn=0;G.k=1;G.fin=[]});
-  else if(id==='ask'||id==='guess'){if(!g)return;me.cur={id:rid(6),k:g.k,q:draft.q.trim().slice(0,30),mode:id==='guess'?'guess':'ask'};draft.q='';save();pub();tick()}
+  else if(id==='ask'){if(!g)return;const q=draft.q.trim().slice(0,30);if(!q){const i=$('in-q');if(i){i.focus();i.placeholder='請先輸入問題'}return}me.cur={id:rid(6),k:g.k,q,mode:'ask'};draft.q='';save();pub();tick()}
+  else if(id==='toans'){ansMode=true;render();setTimeout(()=>$('in-ans')?.focus(),0)}
+  else if(id==='cancelans'){ansMode=false;render()}
+  else if(id==='sendans'){if(!g)return;const q=draft.ans.trim().slice(0,20);if(!q){const i=$('in-ans');if(i){i.focus();i.placeholder='請先寫出答案'}return}
+    ansMode=false;draft.ans='';me.cur={id:rid(6),k:g.k,q,mode:'guess'};
+    const real=secretOf(P,me.pid);
+    if(real&&norm(q)===norm(real))resolve('猜對','自動判定');
+    save();pub();tick()}
   else if(id==='pass'){if(g){me.passed=g.k;selfAdvance();save();pub();tick()}}
   else if(b.classList.contains('ans')){const cp=P[g.order[g.turn]];if(cp&&cp.cur){me.ans={id:cp.cur.id,a:b.dataset.a};save();pub();tick()}}
   else if(id==='skip')hostSet(G=>advance(G));
