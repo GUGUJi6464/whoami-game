@@ -349,12 +349,12 @@ function vPlay(){
     let a;
     const last=me.last&&me.last.k===g.k?me.last:null;
     if(me.cur)a=`<div class="note tilt"><p class="sub">輪到你</p><p class="qline">${me.cur.mode==='guess'?'你的答案':'你問'}：「${esc(me.cur.q||'')}」</p><h1 class="big" style="text-align:center">${me.cur.mode==='guess'?'等大家判斷…':'等大家回答…'}</h1></div>`;
-    else if(last&&!me.done)a=`<div class="note tilt" style="text-align:center"><p class="sub">${esc(last.q||'')}</p><div class="result" style="color:${COL[last.a]}">${esc(last.a==='猜錯'?'猜錯了':last.a)}</div>${me.passed===g.k?'<p class="sub">換下一位…</p>':'<p>答「是」，可以繼續問，或按「換下一位」。</p>'}</div>`;
+    else if(last&&!me.done)a=`<div class="note tilt" style="text-align:center"><p class="sub">${esc(last.q||'')}</p><div class="result" style="color:${COL[last.a]}">${esc(last.a==='猜錯'?'猜錯了':last.a)}</div>${me.passed===g.k?'<p class="sub">換下一位…</p>':'<p>答「是」，繼續問下一題！</p>'}</div>`;
     else if(ansMode)a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">你覺得你是誰？</h1><p class="sub">寫出答案，大家會判斷對不對。答錯就換下一位。</p></div>`;
-    else a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">問一個是非題</h1><p class="sub">大家回答「是」你可以繼續問，也可以按「換下一位」；「否」或「不可考」就自動換下一位。知道答案了就按「我要回答」。</p></div>`;
+    else a=`<div class="note tilt"><p class="sub">輪到你了</p><h1 class="big">問一個是非題</h1><p class="sub">大家回答「是」你就繼續問；「否」或「不可考」就換下一位。知道答案就按「我要回答」，想不到問題可以按「換下一位」跳過。</p></div>`;
     const canAsk=!me.cur&&me.passed!==g.k&&!me.done;
     const ctl=!canAsk?'':ansMode?`<div class="note"><label class="sub" for="in-ans">你的答案</label><input type="text" id="in-ans" data-d="ans" maxlength="20" autocomplete="off" placeholder="例如：孫悟空"><div class="row" style="margin-top:10px"><button id="sendans" style="font-size:19px">送出答案</button><button id="cancelans" class="ghost" style="font-size:19px">先不要，繼續問</button></div></div>`
-      :`<div class="note"><label class="sub" for="in-q">你的問題</label><input type="text" id="in-q" data-d="q" maxlength="30" autocomplete="off" placeholder="例如：我是真實人物嗎？"><div class="row" style="margin-top:10px"><button id="ask" style="font-size:19px">發問</button><button id="toans" class="ghost" style="font-size:19px">我要回答</button>${last&&last.a==='是'?'<button id="pass" class="ghost" style="font-size:19px">換下一位</button>':''}</div></div>`;
+      :`<div class="note"><label class="sub" for="in-q">你的問題</label><input type="text" id="in-q" data-d="q" maxlength="30" autocomplete="off" placeholder="例如：我是真實人物嗎？"><div class="row" style="margin-top:10px"><button id="ask" style="font-size:19px">發問</button><button id="toans" class="ghost" style="font-size:19px">我要回答</button><button id="pass" class="ghost" style="font-size:19px">換下一位</button></div></div>`;
     return{a,ctl,b:`<div class="note"><h2 style="font-size:20px">你的線索</h2>${logHtml(me.log)}</div>`+boardHtml()};
   }
   const sec_=secretOf(P,cid);
